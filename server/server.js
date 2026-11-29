@@ -15,6 +15,7 @@ import {
   validatePatchBook,
   validateQueryOptions,
 } from "./validate.js";
+import { notFoundHandler, errorHandler } from "./errors.js";
 
 const app = express();
 
@@ -151,11 +152,9 @@ app.post("/api/books", async (req, res, next) => {
 
     const duplicate = await hasDuplicateBook(data.title, data.author);
     if (duplicate) {
-      return res
-        .status(409)
-        .json({
-          error: "A book with the same title and author already exists",
-        });
+      return res.status(409).json({
+        error: "A book with the same title and author already exists",
+      });
     }
 
     const created = await createBook(data);
@@ -186,11 +185,9 @@ app.put("/api/books/:id", async (req, res, next) => {
 
     const duplicate = await hasDuplicateBook(data.title, data.author, id);
     if (duplicate) {
-      return res
-        .status(409)
-        .json({
-          error: "Another book with the same title and author already exists",
-        });
+      return res.status(409).json({
+        error: "Another book with the same title and author already exists",
+      });
     }
 
     const updated = await replaceBook(id, data);
@@ -221,11 +218,9 @@ app.patch("/api/books/:id", async (req, res, next) => {
 
     const duplicate = await hasDuplicateBook(data.title, data.author, id);
     if (duplicate) {
-      return res
-        .status(409)
-        .json({
-          error: "Another book with the same title and author already exists",
-        });
+      return res.status(409).json({
+        error: "Another book with the same title and author already exists",
+      });
     }
 
     const updated = await updateBookPartial(id, data);
@@ -255,18 +250,8 @@ app.delete("/api/books/:id", async (req, res, next) => {
   }
 });
 
-app.use("/api", (req, res) => {
-  return res.status(404).json({ error: "Not found" });
-});
-
-app.use((err, req, res, next) => {
-  if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
-    return res.status(400).json({ error: "Invalid JSON body" });
-  }
-
-  console.error(err);
-  return res.status(500).json({ error: "Something went wrong" });
-});
+app.use("/api", notFoundHandler);
+app.use(errorHandler);
 
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
