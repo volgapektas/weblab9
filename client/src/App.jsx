@@ -16,12 +16,17 @@ const DEFAULT_FILTERS = {
   q: "",
   genre: "all",
   read: "all",
-  sort: "id",
+  author: "all",
+  tag: "",
+  sort: "createdAt",
   order: "asc",
+  page: 1,
+  limit: 10,
 };
 
 export default function App() {
   const [books, setBooks] = useState([]);
+  const [totalBooks, setTotalBooks] = useState(0);
   const [stats, setStats] = useState(null);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
 
@@ -56,8 +61,9 @@ export default function App() {
       setLoadingBooks(true);
       setBooksError("");
       try {
-        const data = await fetchBooks(filters, controller.signal);
-        setBooks(data);
+        const { items, total } = await fetchBooks(filters, controller.signal);
+        setBooks(items);
+        setTotalBooks(total);
       } catch (err) {
         if (err.name !== "AbortError") {
           setBooksError(err.message);
@@ -83,11 +89,12 @@ export default function App() {
   }, [loadStats]);
 
   async function refreshListAndStats() {
-    const [freshBooks, freshStats] = await Promise.all([
+    const [{ items, total }, freshStats] = await Promise.all([
       fetchBooks(filters),
       fetchStats(),
     ]);
-    setBooks(freshBooks);
+    setBooks(items);
+    setTotalBooks(total);
     setStats(freshStats);
   }
 
@@ -204,6 +211,7 @@ export default function App() {
 
       <BookList
         books={books}
+        total={totalBooks}
         loading={loadingBooks}
         error={booksError}
         busyId={busyId}

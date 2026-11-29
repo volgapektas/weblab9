@@ -1,0 +1,47 @@
+const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3000";
+
+export async function request(path, options = {}) {
+  const { body, headers, includeMeta = false, ...restOptions } = options;
+
+  const finalHeaders = {
+    ...(headers || {}),
+  };
+
+  const fetchOptions = {
+    ...restOptions,
+    headers: finalHeaders,
+  };
+
+  if (body !== undefined) {
+    finalHeaders["Content-Type"] = "application/json";
+    fetchOptions.body = JSON.stringify(body);
+  }
+
+  const response = await fetch(`${BASE_URL}${path}`, fetchOptions);
+
+  if (response.status === 204) {
+    return includeMeta ? { data: null, response } : null;
+  }
+
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+
+  if (!response.ok) {
+    let message =
+      data && data.error
+        ? data.error
+        : `Request failed with status ${response.status}`;
+
+    if (Array.isArray(data?.details) && data.details.length > 0) {
+      message = `${message}: ${data.details.join(" · ")}`;
+    }
+
+    throw new Error(message);
+  }
+
+  return includeMeta ? { data, response } : data;
+}

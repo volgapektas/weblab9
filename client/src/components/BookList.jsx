@@ -1,5 +1,6 @@
 export default function BookList({
   books,
+  total,
   loading,
   error,
   busyId,
@@ -37,12 +38,20 @@ export default function BookList({
     );
   }
 
+  const displayTotal = typeof total === "number" ? total : books.length;
+
   return (
     <section className="panel">
-      <h2>Books ({books.length})</h2>
+      <h2>
+        Books ({books.length} of {displayTotal})
+      </h2>
       <div className="book-list">
         {books.map((book) => {
           const isBusy = busyId === book.id;
+          const authorName =
+            typeof book.author === "string"
+              ? book.author
+              : book.author?.name || "Unknown author";
 
           return (
             <article
@@ -63,7 +72,7 @@ export default function BookList({
                 </div>
 
                 <p className="book-meta">
-                  by <strong>{book.author}</strong> ({book.year})
+                  by <strong>{authorName}</strong> ({book.year})
                 </p>
 
                 <div className="book-rating-row">

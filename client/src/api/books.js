@@ -1,47 +1,8 @@
-const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3000";
+import { request } from "./request.js";
 
-async function request(path, options = {}) {
-  const { body, headers, ...restOptions } = options;
+const VALID_SORTS = new Set(["title", "year", "rating", "createdAt"]);
 
-  const finalHeaders = {
-    ...(headers || {}),
-  };
-
-  const fetchOptions = {
-    ...restOptions,
-    headers: finalHeaders,
-  };
-
-  if (body !== undefined) {
-    finalHeaders["Content-Type"] = "application/json";
-    fetchOptions.body = JSON.stringify(body);
-  }
-
-  const response = await fetch(`${BASE_URL}${path}`, fetchOptions);
-
-  if (response.status === 204) {
-    return null;
-  }
-
-  let data = null;
-  try {
-    data = await response.json();
-  } catch {
-    data = null;
-  }
-
-  if (!response.ok) {
-    const message =
-      data && data.error
-        ? data.error
-        : `Request failed with status ${response.status}`;
-    throw new Error(message);
-  }
-
-  return data;
-}
-
-export function fetchBooks(filters = {}, signal) {
+export async function fetchBooks(filters = {}, signal) {
   const params = new URLSearchParams();
 
   if (filters.q && filters.q.trim() !== "") {
@@ -53,17 +14,42 @@ export function fetchBooks(filters = {}, signal) {
   if (filters.read === "true" || filters.read === "false") {
     params.set("read", filters.read);
   }
-  if (filters.sort && filters.sort !== "id") {
+  if (filters.author && filters.author !== "all") {
+    params.set("author", filters.author);
+  }
+  if (filters.tag && filters.tag.trim() !== "") {
+    params.set("tag", filters.tag.trim().toLowerCase());
+  }
+  if (
+    filters.sort &&
+    VALID_SORTS.has(filters.sort) &&
+    filters.sort !== "createdAt"
+  ) {
     params.set("sort", filters.sort);
   }
   if (filters.order && filters.order !== "asc") {
     params.set("order", filters.order);
   }
+  if (filters.page && Number(filters.page) > 1) {
+    params.set("page", String(filters.page));
+  }
+  if (filters.limit) {
+    params.set("limit", String(filters.limit));
+  }
 
   const queryString = params.toString();
   const path = queryString ? `/api/books?${queryString}` : "/api/books";
 
-  return request(path, { method: "GET", signal });
+  const { data, response } = await request(path, {
+    method: "GET",
+    signal,
+    includeMeta: true,
+  });
+
+  const headerTotal = response.headers.get("X-Total-Count");
+  const total = headerTotal !== null ? Number(headerTotal) : data.length;
+
+  return { items: data, total };
 }
 
 export function fetchStats(signal) {
