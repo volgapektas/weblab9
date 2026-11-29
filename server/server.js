@@ -3,8 +3,6 @@ import cors from "cors";
 import mongoose from "mongoose";
 import Author from "./models/Author.js";
 import Book from "./models/Book.js";
-import { getAllBooks } from "./booksStore.js";
-import { validateQueryOptions } from "./validate.js";
 import { handleDbError, notFoundHandler, errorHandler } from "./errors.js";
 
 const app = express();
@@ -13,6 +11,17 @@ const PORT = Number(process.env.PORT) || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
 const MONGODB_URI =
   process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/readinglist";
+
+const VALID_GENRES = [
+  "fiction",
+  "non-fiction",
+  "science",
+  "history",
+  "fantasy",
+  "other",
+];
+const VALID_SORTS = ["title", "year", "rating", "createdAt"];
+const VALID_ORDERS = ["asc", "desc"];
 
 app.use(
   cors({
@@ -24,6 +33,99 @@ app.use(express.json());
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function parseQueryOptions(query) {
+  for (const [key, value] of Object.entries(query)) {
+    if (Array.isArray(value)) {
+      return { error: `Query parameter "${key}" cannot be repeated` };
+    }
+  }
+
+  const filter = {};
+
+  if (query.genre !== undefined) {
+    if (!VALID_GENRES.includes(query.genre)) {
+      return { error: "Invalid genre parameter" };
+    }
+    filter.genre = query.genre;
+  }
+
+  if (query.read !== undefined) {
+    if (query.read === "true") {
+      filter.read = true;
+    } else if (query.read === "false") {
+      filter.read = false;
+    } else {
+      return { error: 'Invalid read parameter: must be "true" or "false"' };
+    }
+  }
+
+  if (query.author !== undefined) {
+    if (!mongoose.isObjectIdOrHexString(query.author)) {
+      return { error: "Invalid author id parameter" };
+    }
+    filter.author = query.author;
+  }
+
+  if (query.tag !== undefined) {
+    const trimmedTag = String(query.tag).trim().toLowerCase();
+    if (!trimmedTag) {
+      return { error: "Tag parameter cannot be empty" };
+    }
+    filter.tags = trimmedTag;
+  }
+
+  if (query.q !== undefined) {
+    const trimmedQ = String(query.q).trim();
+    if (trimmedQ) {
+      filter.title = { $regex: escapeRegex(trimmedQ), $options: "i" };
+    }
+  }
+
+  let sort = "createdAt";
+  if (query.sort !== undefined) {
+    if (!VALID_SORTS.includes(query.sort)) {
+      return { error: "Invalid sort parameter" };
+    }
+    sort = query.sort;
+  }
+
+  let order = "asc";
+  if (query.order !== undefined) {
+    if (!VALID_ORDERS.includes(query.order)) {
+      return { error: 'Invalid order parameter: must be "asc" or "desc"' };
+    }
+    order = query.order;
+  }
+
+  let limit = 10;
+  if (query.limit !== undefined) {
+    if (!/^\d+$/.test(String(query.limit))) {
+      return { error: "Limit must be an integer between 1 and 50" };
+    }
+    limit = Number(query.limit);
+    if (limit < 1 || limit > 50) {
+      return { error: "Limit must be an integer between 1 and 50" };
+    }
+  }
+
+  let page = 1;
+  if (query.page !== undefined) {
+    if (!/^\d+$/.test(String(query.page))) {
+      return { error: "Page must be an integer greater than or equal to 1" };
+    }
+    page = Number(query.page);
+    if (page < 1) {
+      return { error: "Page must be an integer greater than or equal to 1" };
+    }
+  }
+
+  return { filter, sort, order, limit, page };
 }
 
 app.get("/api/authors", async (req, res, next) => {
@@ -124,93 +226,85 @@ app.delete("/api/authors/:id", async (req, res, next) => {
   }
 });
 
-function filterAndSortBooks(books, options) {
-  let result = [...books];
-
-  if (options.genre !== null) {
-    result = result.filter((book) => book.genre === options.genre);
-  }
-
-  if (options.read !== null) {
-    result = result.filter((book) => book.read === options.read);
-  }
-
-  if (options.q !== null) {
-    result = result.filter(
-      (book) =>
-        book.title.toLowerCase().includes(options.q) ||
-        book.author.toLowerCase().includes(options.q),
-    );
-  }
-
-  const direction = options.order === "desc" ? -1 : 1;
-
-  result.sort((a, b) => {
-    if (options.sort === "title" || options.sort === "author") {
-      return a[options.sort].localeCompare(b[options.sort], "tr") * direction;
-    }
-
-    if (options.sort === "year") {
-      return (a.year - b.year) * direction;
-    }
-
-    if (options.sort === "rating") {
-      if (a.rating === null && b.rating === null) return 0;
-      if (a.rating === null) return 1;
-      if (b.rating === null) return -1;
-      return (a.rating - b.rating) * direction;
-    }
-
-    return (a.id - b.id) * direction;
-  });
-
-  const startIndex = (options.page - 1) * options.limit;
-  return result.slice(startIndex, startIndex + options.limit);
-}
-
 app.get("/api/books", async (req, res, next) => {
   try {
-    const { options, error } = validateQueryOptions(req.query);
-    if (error) {
-      return res.status(400).json({ error });
+    const parsed = parseQueryOptions(req.query);
+    if (parsed.error) {
+      return res.status(400).json({ error: parsed.error });
     }
 
-    const books = await getAllBooks();
-    const filtered = filterAndSortBooks(books, options);
-    return res.status(200).json(filtered);
+    const { filter, sort, order, limit, page } = parsed;
+    const sortDirection = order === "desc" ? -1 : 1;
+    const skip = (page - 1) * limit;
+
+    const [books, total] = await Promise.all([
+      Book.find(filter)
+        .sort({ [sort]: sortDirection, _id: 1 })
+        .skip(skip)
+        .limit(limit)
+        .populate("author", "name"),
+      Book.countDocuments(filter),
+    ]);
+
+    res.set("X-Total-Count", String(total));
+    return res.status(200).json(books);
   } catch (err) {
-    return next(err);
+    return handleDbError(err, res, next);
   }
 });
 
 app.get("/api/stats", async (req, res, next) => {
   try {
-    const books = await getAllBooks();
-    const total = books.length;
-    const readCount = books.filter((book) => book.read).length;
-    const unreadCount = total - readCount;
+    const [result] = await Book.aggregate([
+      {
+        $facet: {
+          summary: [
+            {
+              $group: {
+                _id: null,
+                total: { $sum: 1 },
+                read: { $sum: { $cond: ["$read", 1, 0] } },
+                averageRating: { $avg: "$rating" },
+              },
+            },
+          ],
+          byGenre: [
+            {
+              $group: {
+                _id: "$genre",
+                count: { $sum: 1 },
+              },
+            },
+          ],
+        },
+      },
+    ]);
 
-    const ratedBooks = books.filter((book) => book.rating !== null);
-    let averageRating = null;
-    if (ratedBooks.length > 0) {
-      const sum = ratedBooks.reduce((acc, book) => acc + book.rating, 0);
-      averageRating = Number((sum / ratedBooks.length).toFixed(2));
-    }
+    const summary = result?.summary?.[0] || {
+      total: 0,
+      read: 0,
+      averageRating: null,
+    };
 
     const byGenre = {};
-    for (const book of books) {
-      byGenre[book.genre] = (byGenre[book.genre] || 0) + 1;
+    for (const item of result?.byGenre || []) {
+      byGenre[item._id] = item.count;
     }
 
+    const averageRating =
+      summary.averageRating === null
+        ? null
+        : Number(summary.averageRating.toFixed(2));
+
     return res.status(200).json({
-      total,
-      read: readCount,
-      unread: unreadCount,
+      total: summary.total,
+      read: summary.read,
+      unread: summary.total - summary.read,
       averageRating,
       byGenre,
     });
   } catch (err) {
-    return next(err);
+    return handleDbError(err, res, next);
   }
 });
 
