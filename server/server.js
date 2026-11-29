@@ -3,21 +3,8 @@ import cors from "cors";
 import mongoose from "mongoose";
 import Author from "./models/Author.js";
 import Book from "./models/Book.js";
-import {
-  getAllBooks,
-  getBookById,
-  hasDuplicateBook,
-  createBook,
-  replaceBook,
-  updateBookPartial,
-  deleteBook,
-} from "./booksStore.js";
-import {
-  parsePositiveInt,
-  validateCompleteBook,
-  validatePatchBook,
-  validateQueryOptions,
-} from "./validate.js";
+import { getAllBooks } from "./booksStore.js";
+import { validateQueryOptions } from "./validate.js";
 import { handleDbError, notFoundHandler, errorHandler } from "./errors.js";
 
 const app = express();
@@ -227,138 +214,154 @@ app.get("/api/stats", async (req, res, next) => {
   }
 });
 
-app.get("/api/crash", async (req, res, next) => {
-  try {
-    throw new Error("Simulated unexpected server failure");
-  } catch (err) {
-    return next(err);
-  }
-});
-
 app.get("/api/books/:id", async (req, res, next) => {
   try {
-    const id = parsePositiveInt(req.params.id);
-    if (id === null) {
-      return res
-        .status(400)
-        .json({ error: "Book id must be a positive integer" });
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+      return res.status(400).json({ error: "Invalid book id" });
     }
 
-    const book = await getBookById(id);
+    const book = await Book.findById(req.params.id).populate("author", "name");
     if (!book) {
       return res.status(404).json({ error: "Book not found" });
     }
 
     return res.status(200).json(book);
   } catch (err) {
-    return next(err);
+    return handleDbError(err, res, next);
   }
 });
 
 app.post("/api/books", async (req, res, next) => {
   try {
-    const { data, error } = validateCompleteBook(req.body);
-    if (error) {
-      return res.status(400).json({ error });
+    if (!isPlainObject(req.body)) {
+      return res
+        .status(400)
+        .json({ error: "Request body must be a JSON object" });
     }
 
-    const duplicate = await hasDuplicateBook(data.title, data.author);
-    if (duplicate) {
-      return res.status(409).json({
-        error: "A book with the same title and author already exists",
-      });
+    const { id, _id, ...payload } = req.body;
+    const book = new Book(payload);
+    await book.validate();
+
+    const authorExists = await Author.exists({ _id: book.author });
+    if (!authorExists) {
+      return res.status(400).json({ error: "Author does not exist" });
     }
 
-    const created = await createBook(data);
-    return res.status(201).location(`/api/books/${created.id}`).json(created);
+    await book.save();
+    await book.populate("author", "name");
+
+    return res.status(201).location(`/api/books/${book.id}`).json(book);
   } catch (err) {
-    return next(err);
+    return handleDbError(err, res, next);
   }
 });
 
 app.put("/api/books/:id", async (req, res, next) => {
   try {
-    const id = parsePositiveInt(req.params.id);
-    if (id === null) {
-      return res
-        .status(400)
-        .json({ error: "Book id must be a positive integer" });
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+      return res.status(400).json({ error: "Invalid book id" });
     }
 
-    const existing = await getBookById(id);
-    if (!existing) {
+    if (!isPlainObject(req.body)) {
+      return res
+        .status(400)
+        .json({ error: "Request body must be a JSON object" });
+    }
+
+    const book = await Book.findById(req.params.id);
+    if (!book) {
       return res.status(404).json({ error: "Book not found" });
     }
 
-    const { data, error } = validateCompleteBook(req.body);
-    if (error) {
-      return res.status(400).json({ error });
+    book.title = req.body.title;
+    book.author = req.body.author;
+    book.year = req.body.year;
+    book.genre = req.body.genre !== undefined ? req.body.genre : "other";
+    book.read = req.body.read !== undefined ? req.body.read : false;
+    book.rating = req.body.rating !== undefined ? req.body.rating : null;
+    book.tags = req.body.tags !== undefined ? req.body.tags : [];
+
+    await book.validate();
+
+    const authorExists = await Author.exists({ _id: book.author });
+    if (!authorExists) {
+      return res.status(400).json({ error: "Author does not exist" });
     }
 
-    const duplicate = await hasDuplicateBook(data.title, data.author, id);
-    if (duplicate) {
-      return res.status(409).json({
-        error: "Another book with the same title and author already exists",
-      });
-    }
+    await book.save();
+    await book.populate("author", "name");
 
-    const updated = await replaceBook(id, data);
-    return res.status(200).json(updated);
+    return res.status(200).json(book);
   } catch (err) {
-    return next(err);
+    return handleDbError(err, res, next);
   }
 });
 
 app.patch("/api/books/:id", async (req, res, next) => {
   try {
-    const id = parsePositiveInt(req.params.id);
-    if (id === null) {
-      return res
-        .status(400)
-        .json({ error: "Book id must be a positive integer" });
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+      return res.status(400).json({ error: "Invalid book id" });
     }
 
-    const existing = await getBookById(id);
-    if (!existing) {
+    if (!isPlainObject(req.body)) {
+      return res
+        .status(400)
+        .json({ error: "Request body must be a JSON object" });
+    }
+
+    const book = await Book.findById(req.params.id);
+    if (!book) {
       return res.status(404).json({ error: "Book not found" });
     }
 
-    const { data, error } = validatePatchBook(existing, req.body);
-    if (error) {
-      return res.status(400).json({ error });
+    const allowedFields = [
+      "title",
+      "author",
+      "year",
+      "genre",
+      "read",
+      "rating",
+      "tags",
+    ];
+    for (const field of allowedFields) {
+      if (field in req.body) {
+        book[field] = req.body[field];
+      }
     }
 
-    const duplicate = await hasDuplicateBook(data.title, data.author, id);
-    if (duplicate) {
-      return res.status(409).json({
-        error: "Another book with the same title and author already exists",
-      });
+    await book.validate();
+
+    if ("author" in req.body) {
+      const authorExists = await Author.exists({ _id: book.author });
+      if (!authorExists) {
+        return res.status(400).json({ error: "Author does not exist" });
+      }
     }
 
-    const updated = await updateBookPartial(id, data);
-    return res.status(200).json(updated);
+    await book.save();
+    await book.populate("author", "name");
+
+    return res.status(200).json(book);
   } catch (err) {
-    return next(err);
+    return handleDbError(err, res, next);
   }
 });
 
 app.delete("/api/books/:id", async (req, res, next) => {
   try {
-    const id = parsePositiveInt(req.params.id);
-    if (id === null) {
-      return res
-        .status(400)
-        .json({ error: "Book id must be a positive integer" });
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+      return res.status(400).json({ error: "Invalid book id" });
     }
 
-    const deleted = await deleteBook(id);
+    const deleted = await Book.findByIdAndDelete(req.params.id);
     if (!deleted) {
       return res.status(404).json({ error: "Book not found" });
     }
 
     return res.status(204).end();
   } catch (err) {
-    return next(err);
+    return handleDbError(err, res, next);
   }
 });
 
