@@ -1,6 +1,8 @@
 export default function BookList({
   books,
   total,
+  page,
+  limit,
   loading,
   error,
   busyId,
@@ -8,6 +10,8 @@ export default function BookList({
   onRate,
   onEdit,
   onDelete,
+  onPageChange,
+  onLimitChange,
 }) {
   if (loading && books.length === 0) {
     return (
@@ -39,12 +43,28 @@ export default function BookList({
   }
 
   const displayTotal = typeof total === "number" ? total : books.length;
+  const totalPages = Math.max(1, Math.ceil(displayTotal / limit));
 
   return (
     <section className="panel">
-      <h2>
-        Books ({books.length} of {displayTotal})
-      </h2>
+      <div className="list-header">
+        <h2>
+          Books ({books.length} of {displayTotal})
+        </h2>
+
+        <label className="per-page-control">
+          <span>Per page:</span>
+          <select
+            value={String(limit)}
+            onChange={(e) => onLimitChange(Number(e.target.value))}
+          >
+            <option value="5">5</option>
+            <option value="10">10</option>
+            <option value="20">20</option>
+          </select>
+        </label>
+      </div>
+
       <div className="book-list">
         {books.map((book) => {
           const isBusy = busyId === book.id;
@@ -141,6 +161,30 @@ export default function BookList({
             </article>
           );
         })}
+      </div>
+
+      <div className="pagination">
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={page <= 1 || loading}
+          onClick={() => onPageChange(page - 1)}
+        >
+          Previous
+        </button>
+
+        <span className="pagination-info">
+          Page {page} of {totalPages}
+        </span>
+
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={page >= totalPages || loading}
+          onClick={() => onPageChange(page + 1)}
+        >
+          Next
+        </button>
       </div>
     </section>
   );

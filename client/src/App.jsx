@@ -115,6 +115,13 @@ export default function App() {
       fetchBooks(filters),
       fetchStats(),
     ]);
+
+    if (items.length === 0 && filters.page > 1) {
+      setStats(freshStats);
+      setFilters((prev) => ({ ...prev, page: prev.page - 1 }));
+      return;
+    }
+
     setBooks(items);
     setTotalBooks(total);
     setStats(freshStats);
@@ -272,6 +279,7 @@ export default function App() {
 
       <FilterBar
         filters={filters}
+        authors={authors}
         onChange={setFilters}
         onReset={handleResetFilters}
       />
@@ -279,6 +287,8 @@ export default function App() {
       <BookList
         books={books}
         total={totalBooks}
+        page={filters.page}
+        limit={filters.limit}
         loading={loadingBooks}
         error={booksError}
         busyId={busyId}
@@ -290,6 +300,12 @@ export default function App() {
           window.scrollTo({ top: 0, behavior: "smooth" });
         }}
         onDelete={handleDelete}
+        onPageChange={(nextPage) =>
+          setFilters((prev) => ({ ...prev, page: nextPage }))
+        }
+        onLimitChange={(nextLimit) =>
+          setFilters((prev) => ({ ...prev, limit: nextLimit, page: 1 }))
+        }
       />
     </div>
   );

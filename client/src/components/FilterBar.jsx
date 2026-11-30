@@ -7,11 +7,12 @@ const GENRES = [
   "other",
 ];
 
-export default function FilterBar({ filters, onChange, onReset }) {
+export default function FilterBar({ filters, authors, onChange, onReset }) {
   function handleFieldChange(field, value) {
     onChange({
       ...filters,
       [field]: value,
+      page: 1,
     });
   }
 
@@ -20,13 +21,28 @@ export default function FilterBar({ filters, onChange, onReset }) {
       <h2>Search, Filter & Sort</h2>
       <div className="filter-grid">
         <label className="field">
-          <span>Search (Title or Author)</span>
+          <span>Search (Title)</span>
           <input
             type="text"
-            placeholder="e.g. Sabahattin Ali, Serenad..."
+            placeholder="e.g. Madonna, Serenad..."
             value={filters.q}
             onChange={(e) => handleFieldChange("q", e.target.value)}
           />
+        </label>
+
+        <label className="field">
+          <span>Author</span>
+          <select
+            value={filters.author}
+            onChange={(e) => handleFieldChange("author", e.target.value)}
+          >
+            <option value="all">All authors</option>
+            {authors.map((author) => (
+              <option key={author.id} value={author.id}>
+                {author.name}
+              </option>
+            ))}
+          </select>
         </label>
 
         <label className="field">
@@ -42,6 +58,16 @@ export default function FilterBar({ filters, onChange, onReset }) {
               </option>
             ))}
           </select>
+        </label>
+
+        <label className="field">
+          <span>Tag</span>
+          <input
+            type="text"
+            placeholder="e.g. classic, novel..."
+            value={filters.tag}
+            onChange={(e) => handleFieldChange("tag", e.target.value)}
+          />
         </label>
 
         <label className="field">
@@ -62,9 +88,8 @@ export default function FilterBar({ filters, onChange, onReset }) {
             value={filters.sort}
             onChange={(e) => handleFieldChange("sort", e.target.value)}
           >
-            <option value="id">Default (ID)</option>
+            <option value="createdAt">Default (Added)</option>
             <option value="title">Title</option>
-            <option value="author">Author</option>
             <option value="year">Year</option>
             <option value="rating">Rating</option>
           </select>
