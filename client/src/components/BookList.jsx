@@ -75,6 +75,16 @@ export default function BookList({
                   by <strong>{authorName}</strong> ({book.year})
                 </p>
 
+                {Array.isArray(book.tags) && book.tags.length > 0 && (
+                  <div className="tag-list">
+                    {book.tags.map((tag) => (
+                      <span key={tag} className="tag-badge">
+                        #{tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 <div className="book-rating-row">
                   <span>Rating: </span>
                   {book.read ? (

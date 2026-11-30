@@ -16,9 +16,11 @@ const EMPTY_FORM = {
   genre: "fiction",
   read: false,
   rating: "",
+  tagsText: "",
 };
 
 export default function BookForm({
+  authors,
   editingBook,
   onSubmit,
   onCancelEdit,
@@ -29,13 +31,21 @@ export default function BookForm({
 
   useEffect(() => {
     if (editingBook) {
+      const authorId =
+        typeof editingBook.author === "string"
+          ? editingBook.author
+          : editingBook.author?.id || "";
+
       setFormData({
         title: editingBook.title,
-        author: editingBook.author,
+        author: authorId,
         year: editingBook.year,
         genre: editingBook.genre,
         read: editingBook.read,
         rating: editingBook.rating !== null ? String(editingBook.rating) : "",
+        tagsText: Array.isArray(editingBook.tags)
+          ? editingBook.tags.join(", ")
+          : "",
       });
     } else {
       setFormData(EMPTY_FORM);
@@ -55,6 +65,11 @@ export default function BookForm({
   async function handleSubmit(e) {
     e.preventDefault();
 
+    const tags = formData.tagsText
+      .split(",")
+      .map((tag) => tag.trim())
+      .filter((tag) => tag.length > 0);
+
     const payload = {
       title: formData.title,
       author: formData.author,
@@ -65,6 +80,7 @@ export default function BookForm({
         formData.read && formData.rating !== ""
           ? Number(formData.rating)
           : null,
+      tags,
     };
 
     const success = await onSubmit(payload);
@@ -75,7 +91,9 @@ export default function BookForm({
 
   return (
     <section className="panel form-panel">
-      <h2>{editingBook ? `Edit Book #${editingBook.id}` : "Add a New Book"}</h2>
+      <h2>
+        {editingBook ? `Edit Book: ${editingBook.title}` : "Add a New Book"}
+      </h2>
 
       {formError && (
         <div className="error-banner" role="alert">
@@ -98,13 +116,18 @@ export default function BookForm({
 
           <label className="field">
             <span>Author</span>
-            <input
-              type="text"
-              placeholder="Author name"
+            <select
               value={formData.author}
               onChange={(e) => handleChange("author", e.target.value)}
               disabled={submitting}
-            />
+            >
+              <option value="">Select an author</option>
+              {authors.map((author) => (
+                <option key={author.id} value={author.id}>
+                  {author.name}
+                </option>
+              ))}
+            </select>
           </label>
 
           <label className="field">
@@ -130,6 +153,17 @@ export default function BookForm({
                 </option>
               ))}
             </select>
+          </label>
+
+          <label className="field">
+            <span>Tags (comma-separated, max 5)</span>
+            <input
+              type="text"
+              placeholder="e.g. classic, novel, istanbul"
+              value={formData.tagsText}
+              onChange={(e) => handleChange("tagsText", e.target.value)}
+              disabled={submitting}
+            />
           </label>
 
           <label className="field checkbox-field">

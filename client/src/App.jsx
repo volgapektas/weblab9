@@ -7,7 +7,9 @@ import {
   patchBook,
   deleteBook,
 } from "./api/books.js";
+import { fetchAuthors, createAuthor, deleteAuthor } from "./api/authors.js";
 import StatsPanel from "./components/StatsPanel.jsx";
+import AuthorPanel from "./components/AuthorPanel.jsx";
 import FilterBar from "./components/FilterBar.jsx";
 import BookForm from "./components/BookForm.jsx";
 import BookList from "./components/BookList.jsx";
@@ -27,17 +29,22 @@ const DEFAULT_FILTERS = {
 export default function App() {
   const [books, setBooks] = useState([]);
   const [totalBooks, setTotalBooks] = useState(0);
+  const [authors, setAuthors] = useState([]);
   const [stats, setStats] = useState(null);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
 
   const [loadingBooks, setLoadingBooks] = useState(true);
+  const [loadingAuthors, setLoadingAuthors] = useState(true);
   const [loadingStats, setLoadingStats] = useState(true);
   const [booksError, setBooksError] = useState("");
   const [actionError, setActionError] = useState("");
   const [formError, setFormError] = useState("");
+  const [authorError, setAuthorError] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
+  const [authorSubmitting, setAuthorSubmitting] = useState(false);
   const [busyId, setBusyId] = useState(null);
+  const [busyAuthorId, setBusyAuthorId] = useState(null);
   const [editingBook, setEditingBook] = useState(null);
 
   const loadStats = useCallback(async (signal) => {
@@ -51,6 +58,20 @@ export default function App() {
       }
     } finally {
       setLoadingStats(false);
+    }
+  }, []);
+
+  const loadAuthors = useCallback(async (signal) => {
+    setLoadingAuthors(true);
+    try {
+      const data = await fetchAuthors(signal);
+      setAuthors(data);
+    } catch (err) {
+      if (err.name !== "AbortError") {
+        setAuthorError(err.message);
+      }
+    } finally {
+      setLoadingAuthors(false);
     }
   }, []);
 
@@ -85,8 +106,9 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController();
     loadStats(controller.signal);
+    loadAuthors(controller.signal);
     return () => controller.abort();
-  }, [loadStats]);
+  }, [loadStats, loadAuthors]);
 
   async function refreshListAndStats() {
     const [{ items, total }, freshStats] = await Promise.all([
@@ -96,6 +118,39 @@ export default function App() {
     setBooks(items);
     setTotalBooks(total);
     setStats(freshStats);
+  }
+
+  async function handleCreateAuthor(payload) {
+    setAuthorSubmitting(true);
+    setAuthorError("");
+    try {
+      await createAuthor(payload);
+      const freshAuthors = await fetchAuthors();
+      setAuthors(freshAuthors);
+      return true;
+    } catch (err) {
+      setAuthorError(err.message);
+      return false;
+    } finally {
+      setAuthorSubmitting(false);
+    }
+  }
+
+  async function handleDeleteAuthor(authorId) {
+    setBusyAuthorId(authorId);
+    setAuthorError("");
+    try {
+      await deleteAuthor(authorId);
+      const freshAuthors = await fetchAuthors();
+      setAuthors(freshAuthors);
+      if (filters.author === authorId) {
+        setFilters((prev) => ({ ...prev, author: "all", page: 1 }));
+      }
+    } catch (err) {
+      setAuthorError(err.message);
+    } finally {
+      setBusyAuthorId(null);
+    }
   }
 
   async function handleFormSubmit(payload) {
@@ -180,7 +235,8 @@ export default function App() {
       <header className="app-header">
         <h1>Reading List</h1>
         <p className="muted">
-          Track books, filter by genre or status, and rate what you have read.
+          Track books, manage authors, filter by genre or tag, and rate what you
+          have read.
         </p>
       </header>
 
@@ -192,7 +248,18 @@ export default function App() {
 
       <StatsPanel stats={stats} loading={loadingStats} />
 
+      <AuthorPanel
+        authors={authors}
+        loading={loadingAuthors}
+        submitting={authorSubmitting}
+        busyAuthorId={busyAuthorId}
+        authorError={authorError}
+        onCreateAuthor={handleCreateAuthor}
+        onDeleteAuthor={handleDeleteAuthor}
+      />
+
       <BookForm
+        authors={authors}
         editingBook={editingBook}
         onSubmit={handleFormSubmit}
         onCancelEdit={() => {

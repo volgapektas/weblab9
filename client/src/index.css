@@ -89,7 +89,8 @@ body {
 }
 
 .form-grid,
-.filter-grid {
+.filter-grid,
+.author-form {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 12px;
@@ -158,6 +159,11 @@ button:disabled {
   color: #ffffff;
 }
 
+.btn-small {
+  padding: 4px 10px;
+  font-size: 0.8rem;
+}
+
 .error-banner {
   background: #fef2f2;
   color: #991b1b;
@@ -166,6 +172,41 @@ button:disabled {
   border-radius: 6px;
   margin-bottom: 14px;
   font-size: 0.92rem;
+}
+
+.author-list {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.author-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 0.9rem;
+}
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.tag-badge {
+  display: inline-block;
+  background: #f3f4f6;
+  color: #374151;
+  border: 1px solid #e5e7eb;
+  font-size: 0.78rem;
+  padding: 1px 8px;
+  border-radius: 999px;
 }
 
 .book-list {
