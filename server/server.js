@@ -3,6 +3,8 @@ import cors from "cors";
 import mongoose from "mongoose";
 import Author from "./models/Author.js";
 import Book from "./models/Book.js";
+import { requestLogger } from "./middleware/logger.js";
+import { validateId } from "./middleware/validateId.js";
 import { handleDbError, notFoundHandler, errorHandler } from "./errors.js";
 
 const app = express();
@@ -11,6 +13,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
 const MONGODB_URI =
   process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/readinglist";
+const JWT_SECRET = process.env.JWT_SECRET;
 
 const VALID_GENRES = [
   "fiction",
@@ -23,9 +26,11 @@ const VALID_GENRES = [
 const VALID_SORTS = ["title", "year", "rating", "createdAt"];
 const VALID_ORDERS = ["asc", "desc"];
 
+app.use(requestLogger);
 app.use(
   cors({
     origin: CLIENT_ORIGIN,
+    allowedHeaders: ["Content-Type", "Authorization"],
     exposedHeaders: ["X-Total-Count"],
   }),
 );
@@ -137,12 +142,8 @@ app.get("/api/authors", async (req, res, next) => {
   }
 });
 
-app.get("/api/authors/:id", async (req, res, next) => {
+app.get("/api/authors/:id", validateId, async (req, res, next) => {
   try {
-    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
-      return res.status(400).json({ error: "Invalid author id" });
-    }
-
     const author = await Author.findById(req.params.id);
     if (!author) {
       return res.status(404).json({ error: "Author not found" });
@@ -170,12 +171,8 @@ app.post("/api/authors", async (req, res, next) => {
   }
 });
 
-app.patch("/api/authors/:id", async (req, res, next) => {
+app.patch("/api/authors/:id", validateId, async (req, res, next) => {
   try {
-    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
-      return res.status(400).json({ error: "Invalid author id" });
-    }
-
     if (!isPlainObject(req.body)) {
       return res
         .status(400)
@@ -201,12 +198,8 @@ app.patch("/api/authors/:id", async (req, res, next) => {
   }
 });
 
-app.delete("/api/authors/:id", async (req, res, next) => {
+app.delete("/api/authors/:id", validateId, async (req, res, next) => {
   try {
-    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
-      return res.status(400).json({ error: "Invalid author id" });
-    }
-
     const author = await Author.findById(req.params.id);
     if (!author) {
       return res.status(404).json({ error: "Author not found" });
@@ -308,12 +301,8 @@ app.get("/api/stats", async (req, res, next) => {
   }
 });
 
-app.get("/api/books/:id", async (req, res, next) => {
+app.get("/api/books/:id", validateId, async (req, res, next) => {
   try {
-    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
-      return res.status(400).json({ error: "Invalid book id" });
-    }
-
     const book = await Book.findById(req.params.id).populate("author", "name");
     if (!book) {
       return res.status(404).json({ error: "Book not found" });
@@ -351,12 +340,8 @@ app.post("/api/books", async (req, res, next) => {
   }
 });
 
-app.put("/api/books/:id", async (req, res, next) => {
+app.put("/api/books/:id", validateId, async (req, res, next) => {
   try {
-    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
-      return res.status(400).json({ error: "Invalid book id" });
-    }
-
     if (!isPlainObject(req.body)) {
       return res
         .status(400)
@@ -392,12 +377,8 @@ app.put("/api/books/:id", async (req, res, next) => {
   }
 });
 
-app.patch("/api/books/:id", async (req, res, next) => {
+app.patch("/api/books/:id", validateId, async (req, res, next) => {
   try {
-    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
-      return res.status(400).json({ error: "Invalid book id" });
-    }
-
     if (!isPlainObject(req.body)) {
       return res
         .status(400)
@@ -442,12 +423,8 @@ app.patch("/api/books/:id", async (req, res, next) => {
   }
 });
 
-app.delete("/api/books/:id", async (req, res, next) => {
+app.delete("/api/books/:id", validateId, async (req, res, next) => {
   try {
-    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
-      return res.status(400).json({ error: "Invalid book id" });
-    }
-
     const deleted = await Book.findByIdAndDelete(req.params.id);
     if (!deleted) {
       return res.status(404).json({ error: "Book not found" });
@@ -463,9 +440,16 @@ app.use("/api", notFoundHandler);
 app.use(errorHandler);
 
 async function start() {
+  if (!JWT_SECRET || JWT_SECRET.length < 32) {
+    console.error(
+      "Missing or weak JWT_SECRET: it must be set in the environment and at least 32 characters long.",
+    );
+    process.exit(1);
+  }
+
   try {
     await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
-    await Promise.all([Author.init(), Book.init()]);
+    await Promise.all([Author.init(), Book.syncIndexes()]);
     app.listen(PORT, () => {
       console.log(`Server running on http://localhost:${PORT}`);
     });
