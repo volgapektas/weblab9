@@ -18,9 +18,11 @@ export function handleDbError(err, res, next) {
     const keyPattern = err?.keyPattern || err?.cause?.keyPattern || {};
     let message = "A record with these values already exists";
 
-    if (keyPattern.name) {
+    if (keyPattern.email) {
+      message = "An account with this email already exists";
+    } else if (keyPattern.name) {
       message = "An author with this name already exists";
-    } else if (keyPattern.title || keyPattern.author) {
+    } else if (keyPattern.title || keyPattern.author || keyPattern.owner) {
       message = "A book with the same title and author already exists";
     }
 
