@@ -6,11 +6,16 @@ export default function AuthorPanel({
   submitting,
   busyAuthorId,
   authorError,
+  isAdmin,
   onCreateAuthor,
+  onUpdateAuthor,
   onDeleteAuthor,
 }) {
   const [name, setName] = useState("");
   const [born, setBorn] = useState("");
+  const [editingId, setEditingId] = useState(null);
+  const [editName, setEditName] = useState("");
+  const [editBorn, setEditBorn] = useState("");
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -24,6 +29,32 @@ export default function AuthorPanel({
     if (success) {
       setName("");
       setBorn("");
+    }
+  }
+
+  function startEdit(author) {
+    setEditingId(author.id);
+    setEditName(author.name);
+    setEditBorn(author.born != null ? String(author.born) : "");
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setEditName("");
+    setEditBorn("");
+  }
+
+  async function handleEditSubmit(e, authorId) {
+    e.preventDefault();
+
+    const payload = {
+      name: editName,
+      born: editBorn.trim() === "" ? null : Number(editBorn),
+    };
+
+    const success = await onUpdateAuthor(authorId, payload);
+    if (success) {
+      cancelEdit();
     }
   }
 
@@ -75,20 +106,76 @@ export default function AuthorPanel({
         <div className="author-list">
           {authors.map((author) => {
             const isBusy = busyAuthorId === author.id;
+            const isEditing = isAdmin && editingId === author.id;
+
+            if (isEditing) {
+              return (
+                <form
+                  key={author.id}
+                  className="author-chip author-edit-form"
+                  onSubmit={(e) => handleEditSubmit(e, author.id)}
+                >
+                  <input
+                    type="text"
+                    aria-label="Author name"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    disabled={isBusy}
+                    required
+                  />
+                  <input
+                    type="number"
+                    aria-label="Birth year"
+                    placeholder="Year"
+                    value={editBorn}
+                    onChange={(e) => setEditBorn(e.target.value)}
+                    disabled={isBusy}
+                  />
+                  <button
+                    type="submit"
+                    className="btn-primary btn-small"
+                    disabled={isBusy}
+                  >
+                    {isBusy ? "..." : "Save"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small"
+                    disabled={isBusy}
+                    onClick={cancelEdit}
+                  >
+                    Cancel
+                  </button>
+                </form>
+              );
+            }
+
             return (
               <div key={author.id} className="author-chip">
                 <span>
                   <strong>{author.name}</strong>
                   {author.born ? ` (${author.born})` : ""}
                 </span>
-                <button
-                  type="button"
-                  className="btn-danger btn-small"
-                  disabled={isBusy}
-                  onClick={() => onDeleteAuthor(author.id)}
-                >
-                  {isBusy ? "..." : "Delete"}
-                </button>
+                {isAdmin && (
+                  <div className="author-actions">
+                    <button
+                      type="button"
+                      className="btn-secondary btn-small"
+                      disabled={isBusy}
+                      onClick={() => startEdit(author)}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-danger btn-small"
+                      disabled={isBusy}
+                      onClick={() => onDeleteAuthor(author.id)}
+                    >
+                      {isBusy ? "..." : "Delete"}
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
