@@ -591,3 +591,21 @@ After logging out in the React client (which removes the token from `localStorag
 
 ### 7. Token storage
 My client stores the JWT (and user object) in `localStorage`, which is vulnerable to XSS (Cross-Site Scripting) because any malicious script running on the page can read `localStorage` and steal the token. Putting the token in an `httpOnly` cookie stops JavaScript from accessing it, which protects against token theft through XSS. However, because browsers send cookies automatically with cross-site requests, it introduces CSRF (Cross-Site Request Forgery) risk, which requires extra protections like `SameSite` cookie attributes or CSRF tokens.
+
+---
+
+## Self-Study Notes
+
+- **Password hashing (`bcrypt`):** Learned how bcrypt stores the version, cost factor, and random salt inside the hash string itself, so `bcrypt.compare` does not need a separate salt column. Also checked bcrypt's 72-byte input limit, which is why registration validates `Buffer.byteLength(password, "utf8") <= 72`.
+- **JWT structure and verification:** Reviewed the three base64url parts of a JWT (header, payload, signature) and why `jwt.verify` must pin `algorithms: ["HS256"]` instead of trusting the token header or calling `jwt.decode`.
+- **Express middleware order:** Tested why registration order matters — request logger first, `cors()` before `requireAuth` so browser `OPTIONS` preflight requests succeed without a token, prefix-based `requireAuth` before protected routes, `requireRole` after `requireAuth`, and the 4-argument error handler last.
+- **Per-user data isolation:** Scoped every book query and the `/api/stats` aggregation pipeline by `req.user._id`, and replaced the global `(author, title)` unique index with `(owner, author, title)` so different users can keep the same book in their own lists.
+- **React Router and session state:** Managed auth state with `AuthContext` and `localStorage`, used `ProtectedRoute` with `location.state.from` to redirect users back after login, and wired a shared `401` handler in `request.js` for expired tokens.
+
+---
+
+## Challenges Faced
+
+- **Old MongoDB unique index:** After changing the `Book` unique index from `(author, title)` to `(owner, author, title)`, MongoDB kept the previous index until `Book.syncIndexes()` ran at startup and in the seed script. Using `syncIndexes()` prevented false `409` errors when two users added the same book.
+- **Page reload race condition:** When refreshing the books page while signed in, child effects started calling `/api/books` and `/api/stats` before a `useEffect` could copy the stored token into `request.js`. Calling `setAuthToken(initialSession.token)` synchronously on module load fixed those initial `401` errors.
+- **Login `401` vs expired session `401`:** A failed login attempt also returns `401`, which should show an invalid-credentials error rather than triggering the expired-session banner. Tracking whether a request actually sent a Bearer token (`sentToken`) in `request.js` kept the two cases separate.
