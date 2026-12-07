@@ -566,3 +566,28 @@ Date: Mon, 07 Dec 2026 18:00:20 GMT
 Connection: keep-alive
 Keep-Alive: timeout=5
 ```
+
+---
+
+## Reasoning Questions
+
+### 1. Order
+When I moved `cors()` after `requireAuth`, the first request that failed was the browser's `OPTIONS` preflight request to `/api/books`, which returned `401` without an `Access-Control-Allow-Origin` header. Because a preflight request does not carry the `Authorization` header, `requireAuth` rejected it before `cors()` could run, so the browser console showed a CORS preflight error and never sent the actual `GET` request. Registering `cors()` before `requireAuth` lets preflight requests succeed with `204` before authentication is checked.
+
+### 2. Hashing
+SHA-256 is built to be very fast and has no built-in salt, so an attacker can guess billions of passwords per second, whereas `bcrypt` is intentionally slow and adds a random salt to every hash. On my laptop, hashing took about 67 ms with cost 10 and about 985 ms with cost 14 (roughly 14.7x slower). A higher cost makes offline brute-force attacks much harder for an attacker, but setting it too high also slows down the login route and makes it easier to overload the server under heavy traffic.
+
+### 3. Tampering
+I changed `role` from `"user"` to `"admin"` inside Zeynep's JWT payload without changing the signature, and sending it to `GET /api/me` returned `401` (`Authentication required`) because `jwt.verify` recomputed the HS256 signature with `JWT_SECRET` and rejected the mismatch. Passing the exact same tampered token to `jwt.decode` skipped signature verification completely and returned the modified payload with `role: "admin"`. Relying on `jwt.decode` for authorization is unsafe because anyone can edit the base64url payload and pretend to be an admin or another user.
+
+### 4. Status codes
+Calling `GET /api/me` without a token returns `401` because the client is not authenticated (`403` would wrongly imply the user is known, and `404` would hide that login is needed). A normal user calling `DELETE /api/authors/:id` gets `403` because they are logged in but their role does not allow that action (`401` would be wrong since their token is valid, and `404` is not needed because authors are shared). Zeynep requesting Kerem's book via `GET /api/books/:id` returns `404` so missing books and other users' books look identical (`401` is wrong because she is authenticated, and `403` would reveal that the book id exists).
+
+### 5. Login messages
+Across 5 attempts each, a wrong password for `zeynep@example.com` and an unknown email (`nobody@example.com`) produced the exact same `401` status, `WWW-Authenticate: Bearer` header, and `{"error":"Invalid email or password"}` response body. On my machine, the average response time was 247 ms for a wrong password and 246 ms for an unknown email because the server compares unknown emails against a dummy bcrypt hash to keep the timings close. Without that dummy check, unknown emails would return much faster and leak which accounts exist; even with equal login times, the `POST /api/auth/register` endpoint returning `409` on duplicate emails can still reveal registered addresses.
+
+### 6. Logout
+After logging out in the React client (which removes the token from `localStorage`) and sending the old token to `GET /api/me` with `curl`, the API still returned `200 OK` with Zeynep's account info. This happens because JWTs are stateless: the server only verifies the signature, expiry, and user record, so it does not know the browser deleted the token. To make logout really invalidate a token before expiry, the server would need server-side state such as a revoked-token blocklist in the database (or Redis) until expiration, or short-lived access tokens combined with revocable refresh tokens.
+
+### 7. Token storage
+My client stores the JWT (and user object) in `localStorage`, which is vulnerable to XSS (Cross-Site Scripting) because any malicious script running on the page can read `localStorage` and steal the token. Putting the token in an `httpOnly` cookie stops JavaScript from accessing it, which protects against token theft through XSS. However, because browsers send cookies automatically with cross-site requests, it introduces CSRF (Cross-Site Request Forgery) risk, which requires extra protections like `SameSite` cookie attributes or CSRF tokens.
